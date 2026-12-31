@@ -889,23 +889,31 @@ function editTag(t) {
 function editEntry(e) {
   const start = e?.start ?? Date.now() - 3600000;
   const end = e?.end ?? Date.now();
+  const date = toDateInput(start), from = fmtHM(start), to = fmtHM(end);
+  const originalPauseMs = e?.pausedMs || 0, pausedMinutes = String(Math.round(originalPauseMs / 60000));
   openModal({
     title: e ? "Edit session" : "Add session",
     okText: e ? "Save" : "Add",
     body: `<label class="field">Title <input id="m-title" class="input" maxlength="120" value="${esc(e?.title || "")}"></label>
            <div class="field">Tags ${tagToggleHtml(e?.tagIds || [], e?.projectId || state.currentProjectId)}</div>
-           <label class="field">Date <input id="m-date" class="input" type="date" required value="${toDateInput(start)}"></label>
+           <label class="field">Date <input id="m-date" class="input" type="date" required value="${date}"></label>
            <div class="row2">
-             <label class="field">Start <input id="m-start" class="input" type="time" required value="${fmtHM(start)}"></label>
-             <label class="field">End <input id="m-end" class="input" type="time" required value="${fmtHM(end)}"></label>
+             <label class="field">Start <input id="m-start" class="input" type="time" required value="${from}"></label>
+             <label class="field">End <input id="m-end" class="input" type="time" required value="${to}"></label>
            </div>
-           <label class="field">Paused (minutes) <input id="m-paused" class="input" type="number" min="0" step="1" value="${Math.round((e?.pausedMs || 0) / 60000)}"></label>`,
+           <label class="field">Paused (minutes) <input id="m-paused" class="input" type="number" min="0" step="1" value="${pausedMinutes}"></label>`,
     onOpen: wireTagToggles,
     onOk: () => {
-      const s = fromInputs($("m-date").value, $("m-start").value);
-      let en = fromInputs($("m-date").value, $("m-end").value);
-      if (en <= s) en = addDays(en, 1); // crosses midnight
-      const pausedMs = Math.min(Math.max(0, Number($("m-paused").value) || 0) * 60000, en - s);
+      // The form only shows minutes and one date. Keep the exact interval unless it was edited.
+      const day = $("m-date").value, startTime = $("m-start").value, endTime = $("m-end").value;
+      let s = start, en = end;
+      if (!e || day !== date || startTime !== from || endTime !== to) {
+        s = fromInputs(day, startTime);
+        en = fromInputs(day, endTime);
+        if (en <= s) en = addDays(en, 1); // crosses midnight
+      }
+      const minutes = $("m-paused").value;
+      const pausedMs = Math.min(minutes === pausedMinutes ? originalPauseMs : Math.max(0, Number(minutes) || 0) * 60000, en - s);
       const data = { title: $("m-title").value.trim() || "Untitled", tagIds: pickedTags(), start: s, end: en, pausedMs };
       if (e) Object.assign(e, data);
       else {
