@@ -1,4 +1,4 @@
-// Regression tests for editing a running timer, CSV export and unreadable saves.
+// Regression tests for editing sessions, CSV export and unreadable saves.
 // Run: TZ=Europe/Berlin node tests/bugs.test.mjs (the clock-change cases only bite in a zone with DST).
 // Loads index.js against a stub DOM (same approach as goals.test.mjs), one fresh app per test.
 import { readFileSync } from "node:fs";
@@ -79,6 +79,50 @@ function editStart(run, { now, start, pausedMs = 0, pausedAt = null, time }) {
   const { run } = app();
   editStart(run, { now: at(2026, 3, 29, 1, 0), start: at(2026, 3, 28, 1, 0), time: "02:30" });
   assert.equal(run(`state.running.start`), at(2026, 3, 28, 2, 30));
+}
+
+// Fill the history editor as the browser would, then change only the specified fields.
+function editSaved({ start, end, pausedMs }, changes) {
+  const { run } = app();
+  run(`const entry = { id: "e1", projectId: project().id, title: "t", tagIds: [], start: ${start}, end: ${end}, pausedMs: ${pausedMs} };
+       state.entries = [entry];
+       editEntry(entry);
+       $("m-title").value = entry.title;
+       $("m-date").value = toDateInput(entry.start);
+       $("m-start").value = fmtHM(entry.start);
+       $("m-end").value = fmtHM(entry.end);
+       $("m-paused").value = String(Math.round(entry.pausedMs / 60000));
+       for (const [field, value] of Object.entries(${JSON.stringify(changes)})) $("m-" + field).value = value;
+       modalHandlers.onOk()`);
+  return run(`state.entries[0]`);
+}
+
+// Both times show 10:00. Editing the title must not turn 30 seconds into a day.
+{
+  const start = at(2026, 11, 23, 10, 0) + 10123;
+  const entry = editSaved({ start, end: start + 30000, pausedMs: 7222 }, { title: "renamed" });
+  assert.equal(entry.title, "renamed");
+  assert.equal(entry.start, start);
+  assert.equal(entry.end, start + 30000);
+  assert.equal(entry.pausedMs, 7222);
+}
+
+// Only editing the pause keeps the original end date, even after more than one day.
+{
+  const start = at(2026, 11, 23, 23, 0) + 12345, end = at(2026, 11, 25, 0, 10) + 45678;
+  const entry = editSaved({ start, end, pausedMs: 91000 }, { paused: "3" });
+  assert.equal(entry.start, start);
+  assert.equal(entry.end, end);
+  assert.equal(entry.pausedMs, 3 * 60000);
+}
+
+// An edited range still rolls over at midnight and limits the pause to the new duration.
+{
+  const start = at(2026, 11, 23, 10, 0);
+  const entry = editSaved({ start, end: start + 3600000, pausedMs: 150123 }, { date: "2026-11-24", start: "23:59", end: "00:01" });
+  assert.equal(entry.start, at(2026, 11, 24, 23, 59));
+  assert.equal(entry.end, at(2026, 11, 25, 0, 1));
+  assert.equal(entry.pausedMs, 2 * 60000);
 }
 
 // CSV: local date first, with the offset, so every time maps back to the exact moment.
